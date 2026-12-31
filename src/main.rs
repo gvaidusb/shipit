@@ -4,6 +4,9 @@ use validation::{is_valid_github_url, is_valid_name};
 mod clone_repo;
 use clone_repo::clone_repository;
 
+mod docker;
+use docker::build_image;
+
 use std::io::{self, Write};
 
 use clap::{Parser, Subcommand};
@@ -34,7 +37,8 @@ enum Commands {
     Serve,
 }
 
-fn main() {
+#[tokio::main]
+async fn main() {
     let cli = Cli::parse();
 
     match cli.command {
@@ -66,7 +70,21 @@ fn main() {
             match clone_repository(&url) {
                 Ok(temp_dir) => {
                     println!("Repository cloned successfully!");
-                    println!("Location: {}", temp_dir.path().join("repo").display());
+
+                    let repo_path = temp_dir.path().join("repo");
+                    let image_tag = format!("shipit-{}:latest", name);
+
+                    println!("Building Docker image: {}", image_tag);
+
+                    match build_image(&repo_path, &image_tag).await {
+                        Ok(()) => {
+                            println!("Docker image is ready!");
+                        }
+
+                        Err(error) => {
+                            eprintln!("Docker build failed: {}", error);
+                        }
+                    }
                 }
 
                 Err(error) => {
