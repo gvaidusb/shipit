@@ -8,7 +8,7 @@ The goal is simple: deploy applications without depending on a third-party deplo
 
 > **Status: Early development**
 >
-> shipit is actively being built. The CLI foundation and initial input validation are underway. Deployment, container management, routing and webhook functionality are not implemented yet.
+> The CLI foundation, input validation, Git cloning, Docker image building, and initial container management are implemented. Persistent state, application health checks, routing, release management, and webhook functionality are still under development.
 
 ---
 
@@ -37,6 +37,8 @@ shipit redeploy my-app
 
 A failed deployment should never take down the previously working release.
 
+---
+
 ## Features
 
 ### Deployment
@@ -53,11 +55,12 @@ A failed deployment should never take down the previously working release.
 - Keep the last three release images.
 
 ### Infrastructure
-- Rust-based CLI and webhook server.
+- Rust-based CLI application.
 - Docker-powered application isolation.
 - Caddy reverse proxy for application routing.
 - Automatic HTTPS through Caddy.
 - JSON-based persistent deployment state.
+- Dedicated Docker network for application containers.
 
 ### GitHub integration
 - Deploy automatically when code is pushed to the default branch.
@@ -68,7 +71,9 @@ A failed deployment should never take down the previously working release.
 
 ## Architecture
 
-shipit uses a small set of components rather than introducing unnecessary infrastructure.
+shipit is designed as a CLI-based deployment manager. It manages Docker containers, persistent state, and reverse-proxy configuration on the deployment server.
+
+The CLI does not need a permanently running HTTP server. A small Axum HTTP server will be started separately through the `serve` command when GitHub webhook integration is enabled.
 
 ```mermaid
 flowchart TD
@@ -83,7 +88,7 @@ flowchart TD
     H[Public Traffic] --> I[Caddy Reverse Proxy]
     I --> G
 
-    J[GitHub Webhook] --> K[Axum Server]
+    J[GitHub Webhook] --> K[Axum Webhook Server]
     K --> C
 ```
 
@@ -116,7 +121,7 @@ flowchart TD
 Clone the repository:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/shipit.git
+git clone https://github.com/gvaidusb/shipit.git
 cd shipit
 ```
 
@@ -149,7 +154,7 @@ The planned command interface:
 | `shipit logs <name>` | View application logs |
 | `shipit stop <name>` | Stop and remove an application |
 | `shipit webhook <name>` | Display webhook URL and secret |
-| `shipit serve` | Start the webhook server |
+| `shipit serve` | Start the webhook HTTP server |
 
 ---
 
@@ -224,6 +229,7 @@ Security is a core design requirement.
 - GitHub webhook requests must pass HMAC SHA-256 verification.
 - Only ports 22, 80 and 443 should be exposed through the VPS firewall.
 - Deployment state is stored locally and written atomically.
+- Deployment operations must not modify state concurrently.
 
 **Important:** Building a Dockerfile executes repository-controlled code. Only deploy repositories you trust.
 
@@ -233,26 +239,51 @@ Security is a core design requirement.
 
 shipit is being developed incrementally.
 
+### CLI and container foundation
 - [x] Rust project setup
 - [x] CLI command definitions
 - [x] Application name validation
 - [x] GitHub repository URL validation
-- [ ] Interactive deployment input
-- [ ] Git repository cloning
-- [ ] Docker image building
-- [ ] Container lifecycle management
+- [x] Interactive deployment input
+- [x] Git repository cloning
+- [x] Docker image building
+- [x] Container startup
+- [x] Container resource limits
+- [x] Dedicated Docker network
+- [x] No published application ports
+
+### Deployment management
 - [ ] Persistent JSON state
-- [ ] Caddy routing
+- [ ] Atomic state updates and file locking
+- [ ] Caddy container management
+- [ ] Caddy configuration generation
+- [ ] Caddy routing and reload
 - [ ] Application health checks
 - [ ] Application listing and logs
 - [ ] Stop and cleanup
+
+### Release management
 - [ ] Zero-downtime redeployment
 - [ ] Release rollback
+- [ ] Keep the last three release images
+- [ ] Serialize deployment operations
+
+### Production infrastructure
 - [ ] Ubuntu VPS deployment
-- [ ] HTTPS configuration
-- [ ] GitHub webhook integration
+- [ ] Domain configuration
+- [ ] Automatic HTTPS configuration
+- [ ] Firewall configuration
+
+### GitHub integration
+- [ ] Webhook configuration
+- [ ] Axum webhook HTTP server
+- [ ] HMAC SHA-256 signature verification
+- [ ] Automatic deployment on default-branch pushes
+
+### Testing and documentation
+- [ ] Node.js example application
+- [ ] Python example application
 - [ ] Automated tests and CI
-- [ ] Node.js and Python example applications
 - [ ] Documentation and deployment demo
 
 ---
@@ -261,6 +292,8 @@ shipit is being developed incrementally.
 
 The project is being developed in Rust with a modular architecture.
 
+Current structure:
+
 ```text
 shipit/
 ├── Cargo.toml
@@ -268,10 +301,12 @@ shipit/
 ├── README.md
 └── src/
     ├── main.rs
-    └── validation.rs
+    ├── validation.rs
+    ├── clone_repo.rs
+    └── docker.rs
 ```
 
-The structure will evolve as deployment, state management and webhook functionality are implemented.
+Additional modules will be introduced as state management, routing, release management, and webhook functionality are implemented.
 
 ---
 
@@ -279,9 +314,9 @@ The structure will evolve as deployment, state management and webhook functional
 
 Most deployment platforms abstract away the infrastructure. shipit takes a different approach.
 
-The objective is to build a small deployment system where the operator controls the server, Docker containers, networking, routing and application releases.
+The objective is to build a small deployment system where the operator controls the server, Docker containers, networking, routing, and application releases.
 
-This project is also an exploration of systems programming with Rust, process management, container orchestration, networking and reliable deployment workflows.
+This project is also an exploration of systems programming with Rust, process management, container orchestration, networking, and reliable deployment workflows.
 
 ---
 
