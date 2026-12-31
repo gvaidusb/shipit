@@ -7,6 +7,8 @@ use clone_repo::clone_repository;
 mod docker;
 use docker::{build_image, run_container};
 
+mod state;
+
 use std::io::{self, Write};
 
 use clap::{Parser, Subcommand};
