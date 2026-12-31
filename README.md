@@ -253,8 +253,8 @@ shipit is being developed incrementally.
 - [x] No published application ports
 
 ### Deployment management
-- [ ] Persistent JSON state
-- [ ] Atomic state updates and file locking
+- [x] Persistent JSON state
+- [x] Atomic state updates and file locking
 - [ ] Caddy container management
 - [ ] Caddy configuration generation
 - [ ] Caddy routing and reload
