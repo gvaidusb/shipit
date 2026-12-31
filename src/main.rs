@@ -5,7 +5,7 @@ mod clone_repo;
 use clone_repo::clone_repository;
 
 mod docker;
-use docker::build_image;
+use docker::{build_image, run_container};
 
 use std::io::{self, Write};
 
@@ -79,6 +79,20 @@ async fn main() {
                     match build_image(&repo_path, &image_tag).await {
                         Ok(()) => {
                             println!("Docker image is ready!");
+
+                            println!("Starting application container...");
+
+                            match run_container(name, &image_tag).await {
+                                Ok(container_id) => {
+                                    println!("Container started successfully!");
+
+                                    println!("Container ID: {}", container_id);
+                                }
+
+                                Err(error) => {
+                                    eprintln!("Container startup failed: {}", error);
+                                }
+                            }
                         }
 
                         Err(error) => {
