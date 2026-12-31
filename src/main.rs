@@ -1,6 +1,9 @@
 mod validation;
 use validation::{is_valid_github_url, is_valid_name};
 
+mod clone_repo;
+use clone_repo::clone_repository;
+
 use std::io::{self, Write};
 
 use clap::{Parser, Subcommand};
@@ -58,9 +61,18 @@ fn main() {
                 return;
             }
 
-            println!("Repository: {}", url);
-            println!("Application name: {}", name);
-            println!("Ready to deploy!");
+            println!("Cloning repository...");
+
+            match clone_repository(&url) {
+                Ok(temp_dir) => {
+                    println!("Repository cloned successfully!");
+                    println!("Location: {}", temp_dir.path().join("repo").display());
+                }
+
+                Err(error) => {
+                    eprintln!("Deployment failed: {}", error);
+                }
+            }
         }
 
         Commands::Redeploy { name } => {
