@@ -5,7 +5,9 @@ mod clone_repo;
 use clone_repo::clone_repository;
 
 mod docker;
-use docker::{build_image, run_container};
+use docker::{
+    build_image, configure_route, ensure_caddy, run_container, show_logs, stop_container,
+};
 
 mod state;
 use state::{App, load_state, lock_state, save_state};
@@ -41,6 +43,39 @@ enum Commands {
     Webhook { name: String },
 
     Serve,
+}
+
+fn is_app_deployed(name: &str) -> Result<bool, Box<dyn Error>> {
+    let lock = lock_state()?;
+
+    let state = load_state()?;
+
+    let exists = state.apps.iter().any(|app| app.name == name);
+
+    lock.unlock()?;
+
+    Ok(exists)
+}
+
+fn update_deployment_status(name: &str, status: &str) -> Result<(), Box<dyn Error>> {
+    let lock = lock_state()?;
+
+    let mut state = load_state()?;
+
+    let app = match state.apps.iter_mut().find(|app| app.name == name) {
+        Some(app) => app,
+        None => {
+            return Err(format!("Application '{}' not found", name).into());
+        }
+    };
+
+    app.status = status.to_string();
+
+    save_state(&state)?;
+
+    lock.unlock()?;
+
+    Ok(())
 }
 
 fn save_deployment(
@@ -104,6 +139,21 @@ async fn main() {
                 return;
             }
 
+            match is_app_deployed(name) {
+                Ok(true) => {
+                    eprintln!(
+                        "Application '{}' already exists. Use 'shipit redeploy {}' instead.",
+                        name, name
+                    );
+                    return;
+                }
+                Ok(false) => {} // Name is available. Continue deployment.
+                Err(error) => {
+                    eprintln!("Failed to check application state: {}", error);
+                    return;
+                }
+            }
+
             println!("Cloning repository...");
 
             match clone_repository(&url) {
@@ -125,6 +175,22 @@ async fn main() {
                                 Ok(container_id) => {
                                     println!("Container started successfully!");
                                     println!("Container ID: {}", container_id);
+
+                                    match ensure_caddy().await {
+                                        Ok(()) => println!("Caddy is running!"),
+                                        Err(error) => {
+                                            eprintln!("Failed to start Caddy {}", error);
+                                            return;
+                                        }
+                                    }
+
+                                    match configure_route(&name).await {
+                                        Ok(()) => println!("Application route configured!"),
+                                        Err(error) => {
+                                            eprintln!("Failed to configure route: {}", error);
+                                            return;
+                                        }
+                                    }
 
                                     match save_deployment(&name, &url, &image_tag, &container_id) {
                                         Ok(()) => println!("Deployment saved successfully!"),
@@ -171,7 +237,35 @@ async fn main() {
         }
 
         Commands::List => {
-            println!("Listing deployed applications");
+            let lock = match lock_state() {
+                Ok(lock) => lock,
+                Err(error) => {
+                    eprintln!("Failed to lock state: {}", error);
+                    return;
+                }
+            };
+
+            let state = match load_state() {
+                Ok(state) => state,
+                Err(error) => {
+                    eprintln!("Failed to load deployments: {}", error);
+                    return;
+                }
+            };
+
+            if state.apps.is_empty() {
+                println!("No applications deployed yet.");
+            } else {
+                println!("{:<15} {:<12} {:<20}", "NAME", "STATUS", "CREATED AT");
+
+                for app in &state.apps {
+                    println!("{:<15} {:<12} {:<20}", app.name, app.status, app.created_at);
+                }
+            }
+
+            if let Err(error) = lock.unlock() {
+                eprintln!("Failed to unlock state: {}", error);
+            }
         }
 
         Commands::Logs { name } => {
@@ -180,7 +274,9 @@ async fn main() {
                 return;
             }
 
-            println!("Showing logs for: {}", name);
+            if let Err(error) = show_logs(&name).await {
+                eprintln!("Error: {}", error);
+            }
         }
 
         Commands::Stop { name } => {
@@ -189,7 +285,31 @@ async fn main() {
                 return;
             }
 
-            println!("Stopping app: {}", name);
+            match is_app_deployed(&name) {
+                Ok(true) => {}
+                Ok(false) => {
+                    eprintln!("Application '{}' not found", name);
+                    return;
+                }
+                Err(error) => {
+                    eprintln!("Failed to check application: {}", error);
+                    return;
+                }
+            }
+
+            match stop_container(&name).await {
+                Ok(()) => {
+                    match update_deployment_status(&name, "stopped") {
+                        Ok(()) => println!("Application '{}' stopped successfully!", name),
+                        Err(error) => {
+                            eprintln!("Container stopped, but state update failed: {}", error)
+                        }
+                    }
+                }
+                Err(error) => {
+                    eprintln!("Failed to stop application: {}", error);
+                }
+            }
         }
 
         Commands::Webhook { name } => {
