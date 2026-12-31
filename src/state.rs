@@ -122,3 +122,11 @@ impl StateLock {
         Ok(())
     }
 }
+
+pub fn update_state(state: &AppState) -> Result<(), Box<dyn Error>> {
+    let lock = lock_state()?;
+    save_state(state)?;
+    lock.unlock()?;
+
+    Ok(())
+}

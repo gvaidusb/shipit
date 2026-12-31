@@ -8,6 +8,10 @@ mod docker;
 use docker::{build_image, run_container};
 
 mod state;
+use state::{App, load_state, lock_state, save_state};
+
+use std::error::Error;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use std::io::{self, Write};
 
@@ -37,6 +41,39 @@ enum Commands {
     Webhook { name: String },
 
     Serve,
+}
+
+fn save_deployment(
+    name: &str,
+    repository_url: &str,
+    image_tag: &str,
+    container_id: &str,
+) -> Result<(), Box<dyn Error>> {
+    let lock = lock_state()?;
+
+    let mut state = load_state()?;
+
+    let created_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)?
+        .as_secs()
+        .to_string();
+
+    let app = App {
+        name: name.to_string(),
+        repository_url: repository_url.to_string(),
+        image_tag: image_tag.to_string(),
+        container_id: container_id.to_string(),
+        status: "running".to_string(),
+        created_at,
+    };
+
+    state.apps.push(app);
+
+    save_state(&state)?;
+
+    lock.unlock()?;
+
+    Ok(())
 }
 
 #[tokio::main]
@@ -87,8 +124,14 @@ async fn main() {
                             match run_container(name, &image_tag).await {
                                 Ok(container_id) => {
                                     println!("Container started successfully!");
-
                                     println!("Container ID: {}", container_id);
+
+                                    match save_deployment(&name, &url, &image_tag, &container_id) {
+                                        Ok(()) => println!("Deployment saved successfully!"),
+                                        Err(error) => {
+                                            eprintln!("Failed to save deployment: {}", error)
+                                        }
+                                    }
                                 }
 
                                 Err(error) => {
